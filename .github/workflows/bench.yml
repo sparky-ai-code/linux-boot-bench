@@ -4,6 +4,7 @@ on:
     inputs:
       script: {description: script inside the payload, default: main.sh}
       jobs: {description: JSON list of lanes, default: '["a"]'}
+      limit: {description: minutes before the script is stopped, default: '10'}
 permissions: {contents: read}
 jobs:
   bench:
@@ -20,6 +21,7 @@ jobs:
           KEY: ${{ secrets.PAYLOAD_KEY }}
           SCRIPT: ${{ inputs.script }}
           LANE: ${{ matrix.lane }}
+          LIMIT: ${{ inputs.limit }}
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/p" "$RUNNER_TEMP/out"
@@ -28,7 +30,7 @@ jobs:
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils e2fsprogs seabios >/dev/null
           cd "$RUNNER_TEMP/p"
-          rc=0; env -u KEY OUT="$RUNNER_TEMP/out" LANE="$LANE" bash "$SCRIPT" >"$RUNNER_TEMP/out/log.txt" 2>&1 || rc=$?
+          rc=0; env -u KEY OUT="$RUNNER_TEMP/out" LANE="$LANE" timeout -k 5 ${LIMIT}m bash "$SCRIPT" >"$RUNNER_TEMP/out/log.txt" 2>&1 || rc=$?
           echo "exit $rc"
           tar cz -C "$RUNNER_TEMP/out" . | openssl enc -aes-256-cbc -pbkdf2 -pass env:KEY -out "$GITHUB_WORKSPACE/result.enc"
       - uses: actions/upload-artifact@v4
