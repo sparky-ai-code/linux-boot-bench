@@ -1,0 +1,36 @@
+name: bench
+on:
+  workflow_dispatch:
+    inputs:
+      script: {description: script inside the payload, default: main.sh}
+      jobs: {description: JSON list of lanes, default: '["a"]'}
+permissions: {contents: read}
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(inputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: run
+        env:
+          KEY: ${{ secrets.PAYLOAD_KEY }}
+          SCRIPT: ${{ inputs.script }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/p" "$RUNNER_TEMP/out"
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in payload.enc | tar xz -C "$RUNNER_TEMP/p"
+          sudo chmod 666 /dev/kvm || true
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils e2fsprogs seabios >/dev/null
+          cd "$RUNNER_TEMP/p"
+          rc=0; env -u KEY OUT="$RUNNER_TEMP/out" LANE="$LANE" bash "$SCRIPT" >"$RUNNER_TEMP/out/log.txt" 2>&1 || rc=$?
+          echo "exit $rc"
+          tar cz -C "$RUNNER_TEMP/out" . | openssl enc -aes-256-cbc -pbkdf2 -pass env:KEY -out "$GITHUB_WORKSPACE/result.enc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'result-${{ matrix.lane }}', path: result.enc, retention-days: 14}
